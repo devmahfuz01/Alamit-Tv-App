@@ -404,6 +404,67 @@ const popShownSections=new Set();
 let popAdOpen=false;
 let pendingFsAfterAd=false;
 
+function resolveAdUrl(raw){
+if(!raw)return '';
+const u=String(raw).trim();
+if(/^https?:\/\//i.test(u))return u;
+if(/^intent:/i.test(u)){
+const fbMatch=u.match(/S\.browser_fallback_url=([^;]+)/i);
+if(fbMatch&&fbMatch[1]){
+try{const dec=decodeURIComponent(fbMatch[1]);if(/^https?:\/\//i.test(dec))return dec}catch(e){}
+}
+const schMatch=u.match(/#Intent;[^]*?scheme=([a-zA-Z0-9+.-]+)/i);
+const scheme=(schMatch&&schMatch[1]&&/^https?$/i.test(schMatch[1]))?schMatch[1].toLowerCase():'https';
+const body=u.replace(/^intent:\/\//i,'').split('#Intent;')[0];
+return body?`${scheme}://${body}`:'';
+}
+if(/^market:\/\/details\?/i.test(u)){
+return 'https://play.google.com/store/apps/details?'+u.replace(/^market:\/\/details\?/i,'');
+}
+return '';
+}
+
+function loadSmartLinkIntoFrame(fr){
+if(!fr)return;
+const target=resolveAdUrl(SMART_LINK_URL)||SMART_LINK_URL;
+fr.removeAttribute('src');
+fr.srcdoc=`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:#0b0e17;overflow:hidden}</style></head><body><script>
+(function(){
+var rawUrl=${JSON.stringify(target)};
+function toHttp(u){
+if(!u)return '';
+u=String(u).trim();
+if(/^https?:\\/\\//i.test(u))return u;
+if(/^intent:/i.test(u)){
+var fb=u.match(/S\\.browser_fallback_url=([^;]+)/i);
+if(fb&&fb[1]){try{var d=decodeURIComponent(fb[1]);if(/^https?:\\/\\//i.test(d))return d}catch(e){}}
+var sc=u.match(/#Intent;[^]*?scheme=(https?)/i);
+var sh=(sc&&sc[1])?sc[1].toLowerCase():'https';
+var bd=u.replace(/^intent:\\/\\//i,'').split('#Intent;')[0];
+return bd?(sh+'://'+bd):'';
+}
+if(/^market:\\/\\/details\\?/i.test(u))return 'https://play.google.com/store/apps/details?'+u.replace(/^market:\\/\\/details\\?/i,'');
+return '';
+}
+var origAssign=location.assign.bind(location);
+var origReplace=location.replace.bind(location);
+location.assign=function(u){var h=toHttp(u);if(h)return origAssign(h);};
+location.replace=function(u){var h=toHttp(u);if(h)return origReplace(h);};
+window.open=function(u){var h=toHttp(u)||rawUrl;if(h)origAssign(h);return null;};
+document.addEventListener('click',function(e){
+var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;
+if(!a)return;
+var href=a.getAttribute('href')||'';
+if(!/^https?:/i.test(href)){
+var h=toHttp(href);
+if(h){e.preventDefault();origAssign(h);}
+}
+},true);
+origAssign(rawUrl);
+})();
+<\/script></body></html>`;
+}
+
 function completeAdDismiss(){
 if(!popAdOpen&&!pendingFsAfterAd)return;
 const wasOpen=popAdOpen;
@@ -417,6 +478,7 @@ if(fr&&wasOpen){
 const fresh=fr.cloneNode(false);
 fresh.id='popAdFrame';
 fresh.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups');
+fresh.removeAttribute('srcdoc');
 fresh.src='about:blank';
 fr.replaceWith(fresh);
 }
@@ -443,7 +505,7 @@ lastPopAt=now;
 const el=$('#popAdOverlay'),fr=$('#popAdFrame'),ti=$('#popAdTitle');
 if(!el||!fr)return false;
 if(ti)ti.textContent=c&&c.name?c.name:'Sponsored';
-fr.src=SMART_LINK_URL;
+loadSmartLinkIntoFrame(fr);
 popAdOpen=true;
 pendingFsAfterAd=true;
 el.classList.add('on');
@@ -763,7 +825,7 @@ thsw:()=>shut(()=>dlg('th',{})),
 vpr:()=>retryVpn(),
 popAdBack:()=>dismissPopAdDirect(),
 popAdClose:()=>dismissPopAdDirect(),
-popAdReload:()=>{const fr=$('#popAdFrame');if(fr)fr.src=SMART_LINK_URL},
+popAdReload:()=>{const fr=$('#popAdFrame');if(fr)loadSmartLinkIntoFrame(fr)},
 lf:()=>{fm=!fm;syncFm();toast(fm?'Favorite mode ON · select channels to add or remove':'Favorite mode OFF')},
 apsave:()=>{const next=!!D.v;autoPlay=next;S('autoPlay',autoPlay);syncAPUI();shut(()=>toast('Auto Play turned '+(autoPlay?'ON':'OFF')))},
 pcToggleBtn:()=>{if(!pc.pin){dlg('psetpin',{enableAfter:1});return}if(pc.on){pc.on=false;savePC();toast('Parental Control turned OFF');home();if(!$('#ls').classList.contains('off'))lst();dr()}else{pc.on=true;savePC();toast('Parental Control turned ON');home();if(!$('#ls').classList.contains('off'))lst();dr()}},
